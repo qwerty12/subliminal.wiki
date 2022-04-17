@@ -1,4 +1,4 @@
-(Note: this is a copy of my comment [here](https://github.com/lwthiker/curl-impersonate/issues/37#issuecomment-1098278748). Hopefully it won't be needed soon!)
+(Note: this was originally a copy of my comment [here](https://github.com/lwthiker/curl-impersonate/issues/37#issuecomment-1098278748). Hopefully it won't be needed soon!)
 
 Hi,
 
@@ -56,23 +56,37 @@ MSYS2 packages NSS version 3.73. This project currently uses 3.75. While it woul
 
 * Make `firefox_libs` an empty variable to avoid Brotli etc. being built
 
+* In `firefox-build: $(CURL_VERSION)/.firefox ## Build the Firefox version of curl-impersonate`, optionally add `-j4` after the `make` command to speed up building cURL a bit
+
+* Optionally, in the `$(CURL_VERSION)/.patched-ff: $(srcdir)/firefox/patches/curl-*.patch` section, add `sed -i 's/AC_CHECK_HEADER(pthread.h/AC_CHECK_HEADER(akoapowwqpk12010d.h/' configure.ac` after `for p in $^; do patch -p1 < $$p; done`. This will keep cURL's multithreaded resolver enabled, but have it use the Windows threading APIs directly. 
+
 * In the `$(CURL_VERSION)/.firefox: $(firefox_libs) $(CURL_VERSION).tar.xz $(CURL_VERSION)/.patched-ff` section, change the following:
 
 `--with-nghttp2=`, `--with-brotli=` and `--with-nss=` should all be equalling `${MINGW_PREFIX}` and not `$(*_install_dir)` so the MSYS2-provided libraries are used
 
-* Replace the `CFLAGS` line with
+* Add this above `USE_CURL_SSLKEYLOGFILE=true \`:
 
 ```
 				--with-default-ssl-backend=nss \
 				--without-openssl \
 				--without-zstd \
 				--with-winidn \
-				--with-ldap-lib=wldap32
+				--with-ldap-lib=wldap32 \
+				--without-libpsl \
 ```
 
-(Less DLLs to copy and stops CURL's `configure` if NSS can't be found)
+(Stops CURL's `configure` if NSS can't be found. Zstandard is left out because it adds an extra DLL requirement, and Firefox doesn't even request Zstd-compressed contents from servers. The rest cuts down on the amount of DLLs needed/gets cURL to use functions provided by Windows)
 
-* Optionally, in the `$(CURL_VERSION)/.patched-ff: $(srcdir)/firefox/patches/curl-*.patch` section, add `sed -i 's/AC_CHECK_HEADER(pthread.h/AC_CHECK_HEADER(akoapowwqpk12010d.h/' configure.ac` after `for p in $^; do patch -p1 < $$p; done`. This will keep cURL's multithreaded resolver enabled, but have it use the Windows threading APIs directly. 
+* Replace the `CFLAGS` line with this:
+
+```
+				CFLAGS="-march=x86-64 -mtune=generic -O2 -pipe" \
+				CPPFLAGS="-D__USE_MINGW_ANSI_STDIO=1" \
+				CXXFLAGS="-march=x86-64 -mtune=generic -O2 -pipe" \
+				LDFLAGS="-pipe"
+```
+
+This enables optimisations. The values are taken from MSYS2's /etc/makepkg.conf.
 
 ##### firefox/patches/curl-impersonate.patch:
 
@@ -88,7 +102,7 @@ MSYS2 packages NSS version 3.73. This project currently uses 3.75. While it woul
 
 ```diff
 diff --git a/Makefile.in b/Makefile.in
-index 2ba2d3d..b7729ec 100644
+index 2ba2d3d..0851ddf 100644
 --- a/Makefile.in
 +++ b/Makefile.in
 @@ -26,7 +26,7 @@ nghttp2_install_dir := $(abspath $(NGHTTP2_VERSION)/installed)
@@ -100,6 +114,15 @@ index 2ba2d3d..b7729ec 100644
  # Dependencies needed to compile the Chrome version
  chrome_libs := $(brotli_static_libs) $(boringssl_static_libs) $(nghttp2_static_libs)
  
+@@ -45,7 +45,7 @@ help: ## Show this help message
+ firefox-build: $(CURL_VERSION)/.firefox ## Build the Firefox version of curl-impersonate
+ 	cd $(CURL_VERSION)
+ 	# Don't pass this Makefile's MAKEFLAGS
+-	make MAKEFLAGS=
++	make -j7 MAKEFLAGS=
+ .PHONY: firefox-build
+ 
+ firefox-install: ## Install the Firefox version of curl-impersonate after build
 @@ -163,6 +163,7 @@ $(CURL_VERSION)/.patched-ff: $(srcdir)/firefox/patches/curl-*.patch
  	tar -xf $(CURL_VERSION).tar.xz
  	cd $(CURL_VERSION)
@@ -108,7 +131,7 @@ index 2ba2d3d..b7729ec 100644
  	# Re-generate the configure script
  	autoreconf -fi
  	touch .patched-ff
-@@ -184,11 +185,15 @@ $(CURL_VERSION)/.firefox: $(firefox_libs) $(CURL_VERSION).tar.xz $(CURL_VERSION)
+@@ -184,11 +185,20 @@ $(CURL_VERSION)/.firefox: $(firefox_libs) $(CURL_VERSION).tar.xz $(CURL_VERSION)
  	cd $(CURL_VERSION)
  	./configure @curl_configure_options@ \
  				--prefix=@prefix@ \
@@ -118,18 +141,23 @@ index 2ba2d3d..b7729ec 100644
 +				--with-nghttp2="${MINGW_PREFIX}" \
 +				--with-brotli="${MINGW_PREFIX}" \
 +				--with-nss="${MINGW_PREFIX}" \
- 				USE_CURL_SSLKEYLOGFILE=true \
--				CFLAGS="-I$(nss_install_dir)/../public/nss -I$(nss_install_dir)/include/nspr"
 +				--with-default-ssl-backend=nss \
 +				--without-openssl \
 +				--without-zstd \
 +				--with-winidn \
-+				--with-ldap-lib=wldap32
++				--with-ldap-lib=wldap32 \
++				--without-libpsl \
+ 				USE_CURL_SSLKEYLOGFILE=true \
+-				CFLAGS="-I$(nss_install_dir)/../public/nss -I$(nss_install_dir)/include/nspr"
++				CFLAGS="-march=x86-64 -mtune=generic -O2 -pipe" \
++				CPPFLAGS="-D__USE_MINGW_ANSI_STDIO=1" \
++				CXXFLAGS="-march=x86-64 -mtune=generic -O2 -pipe" \
++				LDFLAGS="-pipe"
  	# Remove possible leftovers from a previous compilation
  	make clean MAKEFLAGS=
  	touch .firefox
 diff --git a/firefox/patches/curl-impersonate.patch b/firefox/patches/curl-impersonate.patch
-index cb6e364..ca80051 100644
+index 3d81794..c9ec896 100644
 --- a/firefox/patches/curl-impersonate.patch
 +++ b/firefox/patches/curl-impersonate.patch
 @@ -22,48 +22,6 @@ diff --git a/configure.ac b/configure.ac
@@ -181,7 +209,7 @@ index cb6e364..ca80051 100644
  @@ -4255,8 +4260,8 @@ AC_CONFIG_FILES([Makefile \
              tests/unit/Makefile \
              packages/Makefile \
-@@ -952,21 +910,12 @@ diff --git a/m4/curl-nss.m4 b/m4/curl-nss.m4
+@@ -957,21 +915,12 @@ diff --git a/m4/curl-nss.m4 b/m4/curl-nss.m4
  index 397ba71b1..abc09a91c 100644
  --- a/m4/curl-nss.m4
  +++ b/m4/curl-nss.m4
@@ -210,7 +238,7 @@ index cb6e364..ca80051 100644
 
 3. Follow [INSTALL.md](https://github.com/lwthiker/curl-impersonate/blob/main/INSTALL.md)
 
-4. To "install" cURL (i.e. running it outside of MSYS2), I did the following:
+4. To "install" cURL (i.e. to run it outside of MSYS2), I did the following:
 
 ```
 cd curl-7.81.0
