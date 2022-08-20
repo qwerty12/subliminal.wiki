@@ -18,9 +18,9 @@ Thanks for this, and for the recent switch to an autotools-based system. I manag
 
 1. Install [MSYS2](https://www.msys2.org/).
 
-2. In the MSYS2 MSYS session, run `pacman -Syu` and let MSYS2 be closed
+2. In the MSYS2 MSYS session, run `pacman -Syu --noconfirm` and let MSYS2 be closed
 
-3. Run MSYS2 MSYS from the start menu and run `pacman -Su`
+3. Run MSYS2 MSYS from the start menu and run `pacman -Su --noconfirm`
 
 4. Close the MSYS2 console and run MSYS2 MinGW x64 from the start menu
 
